@@ -1,6 +1,8 @@
 // HTTP API. All database access happens here on the server with the service role key.
 import { Router, type Request, type Response, type NextFunction } from "express";
 import multer from "multer";
+import path from "node:path";
+import { config } from "./config.js";
 import { parse } from "csv-parse/sync";
 import { supabase, must, signedUrl } from "./db.js";
 import { bus, type BusMessage, type RunEvent } from "./events.js";
@@ -248,6 +250,10 @@ api.post(
 // ---- Samples ---------------------------------------------------------------------------------
 api.get("/samples", (_req, res) => {
   res.json({ samples: listSamples().map(({ name, title, description, expected_status, parent_sample }) => ({ name, title, description, expected_status, parent_sample: parent_sample ?? null })) });
+});
+
+api.get("/samples/bulk.csv", (_req, res) => {
+  res.download(path.join(config.samplesDir, "bulk_example.csv"), "bulk_example.csv");
 });
 
 api.post(
