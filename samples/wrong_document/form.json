@@ -1,0 +1,18 @@
+{
+  "title": "Wrong document",
+  "description": "The vendor uploaded an INVOICE in the tax certificate slot. Expect pending, with the email naming the document received vs needed.",
+  "expected_status": "pending",
+  "form": {
+    "company_name": "Brightline Components Pvt Ltd",
+    "country": "India",
+    "tax_id": "29AAHCB4321L1Z8",
+    "contact_email": "finance@brightline.example",
+    "bank_name": "Harbourline Bank Ltd",
+    "bank_account_holder": "Brightline Components Pvt Ltd",
+    "bank_account_number": "60224455667788"
+  },
+  "files": {
+    "tax_certificate": "invoice.pdf",
+    "bank_proof": "bank_letter.pdf"
+  }
+}

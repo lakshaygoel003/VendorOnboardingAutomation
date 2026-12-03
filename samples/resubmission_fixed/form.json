@@ -1,0 +1,19 @@
+{
+  "title": "Resubmission (corrected)",
+  "description": "The same vendor resubmits with the corrected GSTIN, linked to the previous submission. Expect approved, with a diff showing the resolved reasons.",
+  "expected_status": "approved",
+  "parent_sample": "resubmission",
+  "form": {
+    "company_name": "Orbit Analytics Pvt Ltd",
+    "country": "India",
+    "contact_email": "vendors@orbitanalytics.example",
+    "bank_name": "Harbourline Bank Ltd",
+    "bank_account_holder": "Orbit Analytics Private Limited",
+    "bank_account_number": "33445566778899",
+    "tax_id": "27AAFCO5566R1Z9"
+  },
+  "files": {
+    "tax_certificate": "tax_certificate.pdf",
+    "bank_proof": "bank_letter.pdf"
+  }
+}

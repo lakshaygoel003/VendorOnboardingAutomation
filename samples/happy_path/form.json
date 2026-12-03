@@ -1,0 +1,18 @@
+{
+  "title": "Happy path",
+  "description": "Indian vendor with a valid GSTIN. The scanned tax certificate says 'ACME PRIVATE LIMITED' while the form says 'Acme Pvt Ltd' (matches after legal-suffix normalisation). The bank account is named 'ACME PVT LTD - OPERATIONS', a near-match that is soft-flagged.",
+  "expected_status": "approved",
+  "form": {
+    "company_name": "Acme Pvt Ltd",
+    "country": "India",
+    "tax_id": "27AAPCA1234B1Z5",
+    "contact_email": "accounts@acme.example",
+    "bank_name": "Harbourline Bank Ltd",
+    "bank_account_holder": "Acme Pvt Ltd",
+    "bank_account_number": "91820012345678"
+  },
+  "files": {
+    "tax_certificate": "tax_certificate_scan.jpg",
+    "bank_proof": "bank_letter.pdf"
+  }
+}

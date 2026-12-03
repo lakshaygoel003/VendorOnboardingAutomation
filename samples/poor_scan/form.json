@@ -1,0 +1,18 @@
+{
+  "title": "Poor scan",
+  "description": "UK vendor whose bank proof is a heavily blurred, dark, cropped phone photo. Expect low confidence -> pending, asking for a clearer copy.",
+  "expected_status": "pending",
+  "form": {
+    "company_name": "Crescent Foods Ltd",
+    "country": "United Kingdom",
+    "tax_id": "GB987654321",
+    "contact_email": "ap@crescentfoods.example",
+    "bank_name": "Albion Commercial Bank plc",
+    "bank_account_holder": "Crescent Foods Ltd",
+    "bank_account_number": "31926457"
+  },
+  "files": {
+    "tax_certificate": "vat_certificate.pdf",
+    "bank_proof": "bank_proof_blurry.jpg"
+  }
+}

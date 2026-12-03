@@ -1,0 +1,5 @@
+company_name,country,tax_id,contact_email,bank_name,bank_account_holder,bank_account_number
+Kestrel Instruments Inc,United States,47-1234567,ap@kestrel.example,First Prairie Bank,Kestrel Instruments Inc,4410022233
+Lindenhof Logistik GmbH,Germany,DE29912345,finance@lindenhof.example,Rheinische Kreditbank,Lindenhof Logistik GmbH,DE44500105175407324931
+Copperleaf Studio Ltd,United Kingdom,GB246813579,hello@copperleaf.example,Albion Commercial Bank plc,Copperleaf Studio Ltd,55667788
+Quickfix Trading,India,27AAACN1234F1Z5,qf@quickfix.example,Harbourline Bank Ltd,Northwind Supplies Pvt Ltd,50100234567890
