@@ -77,6 +77,17 @@ async function callModel(model: string, args: GenerateArgs): Promise<unknown> {
 /** Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL once if the first failed with a retryable error. */
 export async function generateJson<T>(args: GenerateArgs): Promise<{ data: T; model: string }> {
   try {
+    const result = await generateJsonInner<T>(args);
+    recordStatus("ok", result.model, "Last call succeeded.");
+    return result;
+  } catch (err) {
+    if (isConfigError(err)) recordStatus("error", config.geminiModel, configErrorHint(err));
+    throw err;
+  }
+}
+
+async function generateJsonInner<T>(args: GenerateArgs): Promise<{ data: T; model: string }> {
+  try {
     return { data: (await callModel(config.geminiModel, args)) as T, model: config.geminiModel };
   } catch (err) {
     const fallback = config.geminiFallbackModel;
@@ -87,8 +98,70 @@ export async function generateJson<T>(args: GenerateArgs): Promise<{ data: T; mo
 }
 
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return `Gemini API error ${err.status}: ${err.message.slice(0, 200)}`;
+  if (err instanceof ApiError) return `Gemini API error ${err.status}: ${extractApiMessage(err.message).slice(0, 200)}`;
   return err instanceof Error ? err.message : String(err);
+}
+
+/** Gemini errors arrive as a JSON string; pull out the human-readable "message" field. */
+function extractApiMessage(raw: string): string {
+  const m = raw.match(/"message"\s*:\s*"([^"]+)"/);
+  return m ? m[1] : raw;
+}
+
+/**
+ * Configuration errors are not about the document and will not go away by retrying:
+ * missing/invalid API key, unknown model, or the server's region not being allowed
+ * ("User location is not supported for the API use").
+ */
+export function isConfigError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if ([401, 403, 404].includes(err.status)) return true;
+    // A 400 is usually about the request (e.g. a corrupt file); only these 400s are configuration.
+    return err.status === 400 && /FAILED_PRECONDITION|location is not supported|API key not valid|API_KEY_INVALID/i.test(err.message);
+  }
+  return err instanceof Error && /GEMINI_API_KEY is not set/.test(err.message);
+}
+
+export function configErrorHint(err: unknown): string {
+  const msg = errorMessage(err);
+  if (/location is not supported/i.test(msg)) {
+    return `${msg}. Gemini blocks API calls from this server's region; host the server in a supported region (e.g. a US Render region).`;
+  }
+  if (/API key|PERMISSION_DENIED|401|403/i.test(msg)) return `${msg}. Check GEMINI_API_KEY.`;
+  if (/404|not found/i.test(msg)) return `${msg}. Check GEMINI_MODEL / GEMINI_FALLBACK_MODEL.`;
+  return msg;
+}
+
+// ---- service status (shown in /health and as a banner in the UI) -----------------------------
+export interface GeminiStatus {
+  status: "unchecked" | "ok" | "error";
+  model: string;
+  message: string;
+  checked_at: string | null;
+}
+
+let status: GeminiStatus = { status: "unchecked", model: config.geminiModel, message: "Not checked yet.", checked_at: null };
+
+function recordStatus(s: GeminiStatus["status"], model: string, message: string) {
+  status = { status: s, model, message, checked_at: new Date().toISOString() };
+}
+
+export function geminiStatus(): GeminiStatus {
+  return status;
+}
+
+/** Tiny call made at startup so a broken key / region shows up before the first demo run. */
+export async function checkGemini(): Promise<GeminiStatus> {
+  try {
+    await generateJson<{ ok: boolean }>({
+      parts: [{ text: 'Reply with {"ok": true}' }],
+      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+      thinkingLevel: ThinkingLevel.MINIMAL,
+    });
+  } catch (err) {
+    recordStatus("error", config.geminiModel, isConfigError(err) ? configErrorHint(err) : errorMessage(err));
+  }
+  return status;
 }
 
 // ---- document classification + extraction --------------------------------------------------

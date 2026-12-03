@@ -53,7 +53,9 @@ Every stage emits a `running` event and a final `pass / warn / fail / skipped` e
 
 ### Failure handling (never crash the run)
 - Gemini: max 3 concurrent calls; 3 tries with exponential backoff on 429/5xx/network errors; then one try on `GEMINI_FALLBACK_MODEL`.
-- If a document still can't be processed it is marked `unreadable` → the run completes as **pending** with "we couldn't read the document, please send a clearer copy".
+- If a document still can't be processed (transient failure: 429 / 5xx / network after retries) it is marked `unreadable` → the run completes as **pending** with "we couldn't read the document, please send a clearer copy".
+- **Configuration failures are reported as such, not blamed on the document**: an invalid key, an unknown model, or Gemini refusing the server's region ("User location is not supported") marks the documents `DOC_CHECK_UNAVAILABLE` → pending for **manual review**. The vendor email says the application is under review (no action needed), and the UI shows a banner with the exact cause.
+- `GET /health` reports `gemini: {status, model, message}`: checked once at startup and updated by every Gemini call.
 - If the email draft fails, a template built from the reasons is used.
 - Every stage is wrapped in try/catch and emits a `fail` event with the error instead of throwing. A run left `running` by a server restart is marked pending on startup.
 
@@ -111,7 +113,7 @@ Open http://localhost:5173. Production-style: `npm run build && npm start` → h
 | GET | `/api/stats` | counts by status, average duration |
 | POST | `/api/runs/:id/email-sent` | marks the drafted email as sent (it is never actually sent) |
 | GET | `/api/samples` · POST `/api/samples/:name/run` | demo samples |
-| GET | `/health` | Render health check |
+| GET | `/health` | Render health check; includes Gemini status |
 
 ## 5-minute demo script
 
@@ -143,3 +145,4 @@ Start on **New submission**. The right-hand panel has the one-click samples.
 - **Node 22** (`.node-version`): the spec said Node 20, but Node 20 reached end-of-life in April 2026 and Vite 8 needs ≥ 20.19. Nothing here is Node-22-specific.
 - **Sample documents** are generated in Node (pdfkit + sharp) instead of Python, to avoid a second toolchain. All names and numbers in them are fictional.
 - Render's free tier sleeps after inactivity: open the app a minute before a demo.
+- **Render region matters**: Gemini's API refuses requests from some regions with `400 User location is not supported for the API use`. Create the Render service in a US region (Oregon / Ohio / Virginia). Render can't move an existing service, so create a new one. `GET /health` shows `"gemini": {"status": "ok"}` when it works.

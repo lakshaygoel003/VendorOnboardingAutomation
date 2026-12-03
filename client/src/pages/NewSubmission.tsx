@@ -349,13 +349,18 @@ function SamplesPanel() {
             key={s.name}
             onClick={() => run(s.name)}
             disabled={running !== null}
-            className={`group w-full rounded-lg px-3 py-2.5 text-left ring-1 ring-inset ring-slate-200 transition hover:bg-slate-50 hover:ring-indigo-300 disabled:opacity-60 ${s.parent_sample ? "ml-4 w-[calc(100%-1rem)]" : ""}`}
+            className="group block w-full rounded-lg px-3 py-2.5 text-left ring-1 ring-inset ring-slate-200 transition hover:bg-slate-50 hover:ring-indigo-300 disabled:opacity-60"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-medium text-slate-900">{s.title}</span>
               {running === s.name ? <Loader2 className="h-4 w-4 animate-spin text-indigo-600" /> : <StatusBadge status={s.expected_status} />}
             </div>
             <p className="mt-1 line-clamp-2 text-xs text-slate-500">{s.description}</p>
+            {s.parent_sample && (
+              <p className="mt-1.5 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                <RotateCcw className="h-3 w-3" /> Step 2: run "Resubmission (first attempt)" first
+              </p>
+            )}
           </button>
         ))}
       </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { Activity, FilePlus2, LayoutDashboard, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, FilePlus2, LayoutDashboard, ShieldCheck } from "lucide-react";
 import NewSubmission from "./pages/NewSubmission";
 import RunView from "./pages/RunView";
 import Dashboard from "./pages/Dashboard";
@@ -91,6 +91,36 @@ function LatestRun() {
   );
 }
 
+/**
+ * Shows a banner when the server reports that Gemini is failing because of configuration
+ * (bad key, unknown model, unsupported server region). Runs still complete, but documents
+ * go to manual review, so the reviewer should know why.
+ */
+function GeminiBanner() {
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    const check = () =>
+      fetch("/health")
+        .then((r) => r.json())
+        .then((h) => setProblem(h.gemini?.status === "error" ? h.gemini.message : null))
+        .catch(() => {});
+    check();
+    const t = setInterval(check, 30000);
+    return () => clearInterval(t);
+  }, []);
+  if (!problem) return null;
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-600/25">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+      <div className="min-w-0">
+        <p className="font-medium">Document reading (Gemini) is unavailable</p>
+        <p className="mt-0.5 break-words text-amber-800">{problem}</p>
+        <p className="mt-1 text-amber-700">Runs still complete, but documents can't be read automatically and are sent to manual review.</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -98,6 +128,7 @@ export default function App() {
         <Nav />
         <main className="md:pl-60">
           <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            <GeminiBanner />
             <Routes>
               <Route path="/" element={<Navigate to="/new" replace />} />
               <Route path="/new" element={<NewSubmission />} />

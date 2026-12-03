@@ -4,14 +4,16 @@ import path from "node:path";
 import { config } from "./config.js";
 import { api } from "./api.js";
 import { ensureBucket, supabase } from "./db.js";
+import { checkGemini, geminiStatus } from "./gemini.js";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: false }));
 
-// Render health check.
+// Render health check. Always 200 while the process is up; `gemini` reports whether document
+// reading works (it is checked once at startup and updated by every Gemini call).
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, uptime: process.uptime() });
+  res.json({ ok: true, uptime: process.uptime(), gemini: geminiStatus() });
 });
 
 app.use("/api", api);
@@ -37,4 +39,7 @@ app.listen(config.port, async () => {
   } catch (err) {
     console.warn("Startup housekeeping failed:", (err as Error).message);
   }
+  const gemini = await checkGemini();
+  if (gemini.status === "ok") console.log(`Gemini OK (${gemini.model})`);
+  else console.error(`Gemini check FAILED: ${gemini.message}`);
 });

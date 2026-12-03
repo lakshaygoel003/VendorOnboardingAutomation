@@ -11,7 +11,7 @@
 import { supabase, must, downloadFile } from "./db.js";
 import { RunEmitter } from "./events.js";
 import { runStage, type StageResult } from "./stage.js";
-import { classifyDocument, emptyExtracted, errorMessage } from "./gemini.js";
+import { classifyDocument, configErrorHint, emptyExtracted, errorMessage, isConfigError } from "./gemini.js";
 import {
   DEFAULT_REQUIRED_DOCS,
   DOC_TYPE_LABELS,
@@ -96,9 +96,14 @@ async function runPipeline(runId: string, submissionId: string): Promise<void> {
     const summary = docs
       .map((d) => `${d.original_filename}: ${DOC_TYPE_LABELS[d.classified_type ?? "other"]} (${Math.round(Number(d.confidence ?? 0) * 100)}%)`)
       .join("; ");
+    const serviceError = docs.find((d) => d.extracted?.service_error);
     return {
-      status: unreadable.length ? "warn" : "pass",
-      message: unreadable.length ? `Could not read ${unreadable.length} document(s). ${summary}` : summary,
+      status: serviceError ? "fail" : unreadable.length ? "warn" : "pass",
+      message: serviceError
+        ? `Gemini is unavailable, so documents could not be read automatically. ${serviceError.extracted?.notes?.replace(/^Document service unavailable: /, "")}`
+        : unreadable.length
+          ? `Could not read ${unreadable.length} document(s). ${summary}`
+          : summary,
       details: {
         documents: docs.map((d) => ({
           id: d.id,
@@ -357,7 +362,11 @@ async function classifyOne(doc: DocumentRow): Promise<DocumentRow> {
       classified_type: "unreadable",
       legible: false,
       confidence: 0,
-      extracted: { ...emptyExtracted(), notes: `Could not process the document: ${errorMessage(err)}` },
+      // service_error: the failure was our configuration (key / model / server region), not the file.
+      // Such documents go to manual review instead of asking the vendor for a "clearer copy".
+      extracted: isConfigError(err)
+        ? { ...emptyExtracted(), notes: `Document service unavailable: ${configErrorHint(err)}`, service_error: true }
+        : { ...emptyExtracted(), notes: `Could not process the document: ${errorMessage(err)}` },
     };
   }
   await supabase.from("documents").update(update).eq("id", doc.id);
@@ -379,6 +388,20 @@ function checkRequirement(req: DocRequirement, docs: DocumentRow[]) {
   const slot = docs.find((d) => d.doc_role === req.role);
   const sameTypeButBad = docs.find((d) => req.acceptedTypes.includes(d.classified_type!) && !isUsable(d));
   const unreadable = slot && !isUsable(slot) ? slot : sameTypeButBad;
+  if (unreadable?.extracted?.service_error) {
+    return {
+      ...base,
+      result: "fail" as const,
+      received: "not checked (document service unavailable)",
+      file: unreadable.original_filename,
+      reason: {
+        code: `DOC_CHECK_UNAVAILABLE_${req.role.toUpperCase()}`,
+        severity: "fail",
+        message: `The ${label} ("${unreadable.original_filename}") could not be checked automatically because the document-reading service is unavailable. A reviewer needs to check it manually.`,
+        stage: "completeness",
+      } as Reason,
+    };
+  }
   if (unreadable) {
     const conf = Math.round(Number(unreadable.confidence ?? 0) * 100);
     const message =

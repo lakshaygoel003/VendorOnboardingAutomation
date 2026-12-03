@@ -43,12 +43,17 @@ const SIGN_OFF = "Kind regards,\nVendor Onboarding Team";
 function actionable(status: string, reasons: Reason[]): Reason[] {
   if (status === "rejected") return reasons.filter((r) => r.severity === "reject");
   if (status === "approved") return [];
-  return reasons.filter((r) => r.severity === "fail");
+  return reasons.filter((r) => r.severity === "fail" && !isInternal(r));
 }
+
+/** Problems on our side (service down, internal error) are for the reviewer, never for the vendor. */
+const isInternal = (r: Reason) => r.code.startsWith("DOC_CHECK_UNAVAILABLE") || r.code.startsWith("STAGE_ERROR");
 
 function buildPrompt(status: string, form: SubmissionForm, items: Reason[]): string {
   const guidance =
-    status === "approved"
+    status === "pending" && items.length === 0
+      ? `intro: 1-2 sentences saying their application is being reviewed manually by our team and they do not need to do anything right now. items: empty array. outro: say we will be in touch soon.`
+      : status === "approved"
       ? `intro: 1-2 sentences confirming their vendor onboarding is approved and payments will go to the bank account they provided. items: empty array. outro: one short thank-you sentence.`
       : status === "rejected"
         ? `intro: 1-2 sentences saying we are unable to approve the application for the reason(s) below. Be factual and neutral; do not accuse them of fraud; never mention other vendors.
@@ -78,6 +83,12 @@ export function templateEmail(status: string, form: SubmissionForm, reasons: Rea
     };
   }
   const items = actionable(status, reasons).map((r) => `- ${r.message}`).join("\n");
+  if (status === "pending" && !items) {
+    return {
+      subject: `Your vendor onboarding is under review: ${form.company_name ?? ""}`.trim(),
+      body: `Hello ${name},\n\nThank you for your submission. Our team is reviewing your application and documents manually; you don't need to do anything right now. We will be in touch soon.${sign}`,
+    };
+  }
   if (status === "rejected") {
     return {
       subject: `Vendor onboarding application: ${form.company_name ?? ""}`.trim(),

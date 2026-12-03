@@ -22,6 +22,19 @@ export function decide(reasons: Reason[]): Decision {
     return { status: "rejected", summary: `Rejected: ${rejects.map((r) => r.message).join(" ")}` };
   }
   if (fails.length > 0) {
+    // Blockers on our side (document service down, internal error) mean a person must look,
+    // not that the vendor did something wrong.
+    const internal = fails.filter((r) => r.code.startsWith("DOC_CHECK_UNAVAILABLE") || r.code.startsWith("STAGE_ERROR"));
+    const vendorItems = fails.length - internal.length;
+    if (vendorItems === 0) {
+      return { status: "pending", summary: "Pending: manual review needed (some checks could not run automatically)." };
+    }
+    if (internal.length > 0) {
+      return {
+        status: "pending",
+        summary: `Pending: ${vendorItems} item${vendorItems > 1 ? "s" : ""} for the vendor, plus manual review of checks that could not run automatically.`,
+      };
+    }
     return {
       status: "pending",
       summary: `Pending: ${fails.length} item${fails.length > 1 ? "s" : ""} need${fails.length > 1 ? "" : "s"} the vendor's attention.`,

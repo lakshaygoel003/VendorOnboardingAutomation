@@ -71,5 +71,5 @@ export interface DocumentRow {
   classified_type: DocType | null;
   legible: boolean | null;
   confidence: number | null;
-  extracted: (Extracted & { notes?: string; model?: string }) | null;
+  extracted: (Extracted & { notes?: string; model?: string; service_error?: boolean }) | null;
 }
