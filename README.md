@@ -132,6 +132,8 @@ Start on **New submission**. The right-hand panel has the one-click samples.
 - **Happy-path warn**: the spec's example ("Acme Pvt Ltd" vs "ACME PRIVATE LIMITED") scores 1.00 after suffix normalisation, so it *passes*. To still show a soft warn, the sample's bank account holder is "ACME PVT LTD - OPERATIONS" (0.86).
 - **Tax ID vs certificate**: compared after uppercasing and stripping spaces/hyphens/dots. For India, a PAN on the certificate matches a GSTIN on the form if it's the embedded PAN (characters 3–12).
 - **Documents are matched by classified type, not just upload slot**: if both files are swapped between slots, the requirement is still met. Wrong-type messages refer to what was uploaded in that slot.
+- **Email layout is assembled in code**: Gemini returns `{subject, intro, items[], outro}` and the server adds the greeting, one bullet per issue and the sign-off. Asked for a free-text body, the model returned it with no line breaks.
+- **Gemini thinking level**: LOW for reading documents, MINIMAL for the email. Gemini 3 models think by default; MINIMAL cut the email draft from ~9 s to ~2 s with no visible quality loss.
 - **Warnings don't go into the vendor email**; only items the vendor must act on do. Warnings stay visible to the reviewer.
 - **Bank country** comes from the bank document (Gemini's `country`). If unknown, the check is skipped.
 - **Resubmission**: unchanged document slots reuse the parent's stored files. The diff compares reason `code`s between the new run and the parent submission's latest run.

@@ -4,7 +4,7 @@
 //  - Free tier safety: at most 3 concurrent calls, 3 tries with exponential backoff on 429/5xx,
 //    then one more try on GEMINI_FALLBACK_MODEL. Callers always get a result or a thrown error
 //    that they turn into a graceful fallback; nothing here can crash the pipeline.
-import { GoogleGenAI, ApiError } from "@google/genai";
+import { GoogleGenAI, ApiError, ThinkingLevel } from "@google/genai";
 import { config } from "./config.js";
 import type { Classification, DocType } from "./types.js";
 
@@ -39,6 +39,9 @@ interface GenerateArgs {
   parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
   schema: object;
   temperature?: number;
+  // Gemini 3 models "think" before answering. Lower levels are much faster; reading documents gets
+  // LOW, the email gets MINIMAL.
+  thinkingLevel?: ThinkingLevel;
 }
 
 /** Calls one model with up to 3 tries. Returns parsed JSON. */
@@ -55,6 +58,7 @@ async function callModel(model: string, args: GenerateArgs): Promise<unknown> {
             responseMimeType: "application/json",
             responseJsonSchema: args.schema,
             temperature: args.temperature ?? 0,
+            thinkingConfig: { thinkingLevel: args.thinkingLevel ?? ThinkingLevel.LOW },
           },
         }),
       );
@@ -188,16 +192,30 @@ function clamp01(n: number): number {
 // ---- vendor email draft -------------------------------------------------------------------
 const emailSchema = {
   type: "object",
-  properties: { subject: { type: "string" }, body: { type: "string" } },
-  required: ["subject", "body"],
+  properties: {
+    subject: { type: "string" },
+    intro: { type: "string" },
+    items: { type: "array", items: { type: "string" } },
+    outro: { type: "string" },
+  },
+  required: ["subject", "intro", "items", "outro"],
 };
 
-export async function draftEmailWithGemini(prompt: string): Promise<{ subject: string; body: string; model: string }> {
-  const { data, model } = await generateJson<{ subject: string; body: string }>({
+export interface EmailParts {
+  subject: string;
+  intro: string;
+  items: string[];
+  outro: string;
+}
+
+/** Gemini writes the wording as parts; email.ts assembles the final layout. */
+export async function draftEmailWithGemini(prompt: string): Promise<EmailParts & { model: string }> {
+  const { data, model } = await generateJson<EmailParts>({
     parts: [{ text: prompt }],
     schema: emailSchema,
     temperature: 0.3,
+    thinkingLevel: ThinkingLevel.MINIMAL,
   });
-  if (!data.subject || !data.body) throw new Error("Email draft missing subject/body");
-  return { ...data, model };
+  if (!data.subject || !data.intro) throw new Error("Email draft missing subject/intro");
+  return { subject: data.subject, intro: data.intro, items: Array.isArray(data.items) ? data.items : [], outro: data.outro ?? "", model };
 }

@@ -123,10 +123,10 @@ export default function RunView() {
       {detail.chain.length > 1 && <Chain detail={detail} />}
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <div className="space-y-6 lg:col-span-3">
+        <div className="min-w-0 space-y-6 lg:col-span-3">
           {/* Timeline */}
           <Card>
-            <CardHeader title="Pipeline" subtitle={finished ? "Replayed from stored events" : "Each stage updates live as it runs"} />
+            <CardHeader title="Pipeline" subtitle={finished ? "Completed · click a stage to see its evidence" : "Each stage updates live as it runs"} />
             <ol className="p-2 sm:p-3">
               {STAGES.map((s, i) => (
                 <StageRow key={s.key} label={s.label} state={stages[s.key]} isLast={i === STAGES.length - 1} stageKey={s.key} />
@@ -148,7 +148,7 @@ export default function RunView() {
           </div>
         </div>
 
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <DocumentPreview detail={detail} classified={classified} />
         </div>
       </div>

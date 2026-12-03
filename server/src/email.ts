@@ -17,39 +17,55 @@ export async function draftVendorEmail(
   reasons: Reason[],
 ): Promise<EmailDraft> {
   try {
-    const draft = await draftEmailWithGemini(buildPrompt(status, form, reasons));
-    return { subject: draft.subject, body: draft.body, source: "gemini", model: draft.model };
+    const items = actionable(status, reasons);
+    const draft = await draftEmailWithGemini(buildPrompt(status, form, items));
+    // Gemini writes the wording; the layout (greeting, bullets, sign-off) is assembled here so it is
+    // always consistent. We keep one bullet per actionable reason, even if the model returns fewer.
+    const bullets = items.map((r, i) => draft.items[i]?.trim() || r.message);
+    const body = [
+      `Hello ${form.company_name || "there"} team,`,
+      draft.intro.trim(),
+      bullets.length ? bullets.map((b) => `- ${b}`).join("\n") : null,
+      draft.outro.trim(),
+      SIGN_OFF,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    return { subject: draft.subject.trim(), body, source: "gemini", model: draft.model };
   } catch (err) {
     return { ...templateEmail(status, form, reasons), source: "template", error: errorMessage(err) };
   }
 }
 
+const SIGN_OFF = "Kind regards,\nVendor Onboarding Team";
+
 /** Only issues the vendor can act on go into the email (warnings are internal notes). */
 function actionable(status: string, reasons: Reason[]): Reason[] {
   if (status === "rejected") return reasons.filter((r) => r.severity === "reject");
+  if (status === "approved") return [];
   return reasons.filter((r) => r.severity === "fail");
 }
 
-function buildPrompt(status: string, form: SubmissionForm, reasons: Reason[]): string {
-  const items = actionable(status, reasons);
-  return `Write a short, polite email from the Vendor Onboarding team to a vendor about their onboarding application.
-Return JSON with "subject" and "body" (plain text, no markdown, sign off as "Vendor Onboarding Team").
+function buildPrompt(status: string, form: SubmissionForm, items: Reason[]): string {
+  const guidance =
+    status === "approved"
+      ? `intro: 1-2 sentences confirming their vendor onboarding is approved and payments will go to the bank account they provided. items: empty array. outro: one short thank-you sentence.`
+      : status === "rejected"
+        ? `intro: 1-2 sentences saying we are unable to approve the application for the reason(s) below. Be factual and neutral; do not accuse them of fraud; never mention other vendors.
+items: one plain-language sentence per issue below, same order.
+outro: invite them to reply if they believe this is an error.`
+        : `intro: 1 sentence thanking them and saying we need a few things before we can complete onboarding.
+items: one plain-language sentence per item below, same order, saying exactly what is wrong and what to send. Keep specific values (IDs, file names, document types).
+outro: ask them to reply with the corrected details or documents so we can continue.`;
+  return `You write emails for the Vendor Onboarding team of a company that pays its vendors.
+The recipient is the vendor company "${form.company_name ?? "(name not provided)"}", which applied to become our vendor.
+Outcome of their application: ${status.toUpperCase()}.
 
-Company: ${form.company_name ?? "(not provided)"}
-Outcome: ${status.toUpperCase()}
-${
-  status === "approved"
-    ? "Confirm that onboarding is approved and they will receive payments to the bank account on file. Keep it to 3-4 sentences."
-    : status === "rejected"
-      ? `Explain that the application cannot be approved because of the issue(s) below. Be factual and neutral, do not accuse them of fraud, and invite them to contact the team if they believe this is an error. Do not reveal other vendors' names or details.
-Issues:
-${items.map((r) => `- ${r.message}`).join("\n")}`
-      : `List exactly what is wrong or missing and what they should send, as a short bulleted list (use "- "), one bullet per item below, in plain language.
-Then ask them to reply with the corrected information/documents so we can continue.
-Items:
-${items.map((r) => `- ${r.message}`).join("\n")}`
-}
-Do not invent any requirement that is not listed above.`;
+Return JSON: subject (short, include the company name), intro, items (array of strings), outro.
+Plain text only, no markdown, no greeting and no sign-off (we add those).
+${guidance}
+${items.length ? `Issues:\n${items.map((r) => `- ${r.message}`).join("\n")}` : ""}
+Do not invent any requirement or fact that is not listed above.`;
 }
 
 export function templateEmail(status: string, form: SubmissionForm, reasons: Reason[]): { subject: string; body: string } {

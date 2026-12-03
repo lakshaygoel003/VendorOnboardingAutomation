@@ -54,13 +54,13 @@ function Nav() {
           </div>
           <p className="text-sm font-semibold text-slate-900">Vendor Onboarding</p>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-2">
+        <nav className="grid grid-cols-3 gap-1 px-2 pb-2">
           {NAV.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               className={({ isActive }) =>
-                `flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-600"}`
+                `flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-1 py-1.5 text-xs font-medium sm:text-sm ${isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-600"}`
               }
             >
               <Icon className="h-4 w-4" />

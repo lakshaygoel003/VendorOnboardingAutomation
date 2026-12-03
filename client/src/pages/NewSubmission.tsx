@@ -26,7 +26,7 @@ export default function NewSubmission() {
         <p className="mt-1 text-sm text-slate-500">Submit a vendor's details and documents, or run one of the prepared demo cases.</p>
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
           <div className="inline-flex rounded-lg bg-slate-200/70 p-1">
             {(["single", "bulk"] as const).map((t) => (
               <button
