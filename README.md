@@ -53,8 +53,9 @@ Every stage emits a `running` event and a final `pass / warn / fail / skipped` e
 
 ### Failure handling (never crash the run)
 - Gemini: max 3 concurrent calls; 3 tries with exponential backoff on 429/5xx/network errors; then one try on `GEMINI_FALLBACK_MODEL`.
-- If a document still can't be processed (transient failure: 429 / 5xx / network after retries) it is marked `unreadable` → the run completes as **pending** with "we couldn't read the document, please send a clearer copy".
-- **Configuration failures are reported as such, not blamed on the document**: an invalid key, an unknown model, or Gemini refusing the server's region ("User location is not supported") marks the documents `DOC_CHECK_UNAVAILABLE` → pending for **manual review**. The vendor email says the application is under review (no action needed), and the UI shows a banner with the exact cause.
+- Retry policy: 5xx / network errors retry the same model (1s, 2s backoff). A **429 on the primary model switches straight to the fallback model** (separate quota) instead of hammering the same full per-minute window; a 429 on the last model waits once for Gemini's suggested `retryDelay` (max 20 s). An exhausted daily quota fails fast.
+- If Gemini answers but the document is illegible or low-confidence → pending, "please send a clearer copy" (the vendor can fix that).
+- **Service failures are reported as such, never blamed on the document**: an invalid key, an unknown model, Gemini refusing the server's region ("User location is not supported"), or a rate limit / outage that survives the retries and fallback marks the documents `DOC_CHECK_UNAVAILABLE` → pending for **manual review**. (The spec suggested "send a clearer copy" for Gemini failures; asking a vendor to re-send a good document because *our* quota ran out would be wrong, so that wording is kept only for genuinely illegible documents.) The vendor email says the application is under review (no action needed), and the UI shows a banner with the exact cause.
 - `GET /health` reports `gemini: {status, model, message}`: checked once at startup and updated by every Gemini call.
 - If the email draft fails, a template built from the reasons is used.
 - Every stage is wrapped in try/catch and emits a `fail` event with the error instead of throwing. A run left `running` by a server restart is marked pending on startup.
@@ -93,7 +94,7 @@ Open http://localhost:5173. Production-style: `npm run build && npm start` → h
 | Command | What |
 |---|---|
 | `npm run gemini:smoke` | Sends a scanned JPG and a PDF to Gemini and prints the JSON |
-| `npm run test:samples` | Runs all six sample cases through the real pipeline and asserts their statuses |
+| `npm run test:samples` | Runs all six sample cases through the real pipeline and asserts their statuses (~2 min: pauses 8 s between samples to stay under the free-tier per-minute limit; `SAMPLE_PAUSE_MS` overrides) |
 | `npm run samples:generate` | Regenerates the sample documents (`samples/generate.mjs`) |
 
 ## Deploy (Render, free tier)

@@ -27,12 +27,33 @@ async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // ---- retry + fallback model ----------------------------------------------------------------
+// Policy (free tier friendly):
+//  - 5xx / network errors: retry the same model with backoff (1s, 2s), 3 tries in total.
+//  - 429 on the primary model: switch straight to the fallback model (it has its own quota);
+//    retrying the same model a second later cannot help when the per-minute window is full.
+//  - 429 on the last model we can use: wait once for the retryDelay Gemini suggests (max 20s).
+//  - Daily quota exhausted: no point waiting; fail fast.
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MAX_RATE_LIMIT_WAIT_MS = 20_000;
 
 function isRetryable(err: unknown): boolean {
   if (err instanceof ApiError) return err.status === 429 || err.status >= 500;
   // Network errors / timeouts are worth retrying too.
   return err instanceof Error && /fetch failed|ECONNRESET|ETIMEDOUT|timeout|socket/i.test(err.message);
+}
+
+export function isRateLimit(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 429;
+}
+
+function isDailyQuota(err: unknown): boolean {
+  return isRateLimit(err) && /PerDay/i.test((err as ApiError).message);
+}
+
+/** Gemini's 429 body includes RetryInfo, e.g. "retryDelay": "37s". */
+function retryDelayMs(err: unknown): number {
+  const m = err instanceof ApiError ? err.message.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) : null;
+  return Math.min(m ? Math.ceil(Number(m[1]) * 1000) : 10_000, MAX_RATE_LIMIT_WAIT_MS);
 }
 
 interface GenerateArgs {
@@ -44,11 +65,11 @@ interface GenerateArgs {
   thinkingLevel?: ThinkingLevel;
 }
 
-/** Calls one model with up to 3 tries. Returns parsed JSON. */
-async function callModel(model: string, args: GenerateArgs): Promise<unknown> {
+/** Calls one model. waitOnRateLimit: whether a 429 may be waited out once (last model only). */
+async function callModel(model: string, args: GenerateArgs, waitOnRateLimit: boolean): Promise<unknown> {
   if (!ai) throw new Error("GEMINI_API_KEY is not set");
-  let lastErr: unknown;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  let waitedForRateLimit = false;
+  for (let attempt = 1; ; attempt++) {
     try {
       const response = await withSlot(() =>
         ai.models.generateContent({
@@ -66,34 +87,40 @@ async function callModel(model: string, args: GenerateArgs): Promise<unknown> {
       if (!text) throw new Error("Empty response from Gemini");
       return JSON.parse(text);
     } catch (err) {
-      lastErr = err;
-      if (!isRetryable(err) || attempt === 3) break;
+      if (isRateLimit(err)) {
+        if (!waitOnRateLimit || waitedForRateLimit || isDailyQuota(err)) throw err;
+        waitedForRateLimit = true;
+        const wait = retryDelayMs(err);
+        console.warn(`Gemini ${model} rate-limited; waiting ${Math.round(wait / 1000)}s before one more try`);
+        await sleep(wait);
+        continue;
+      }
+      if (!isRetryable(err) || attempt >= 3) throw err;
       await sleep(1000 * 2 ** (attempt - 1)); // 1s, 2s
     }
   }
-  throw lastErr;
 }
 
-/** Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL once if the first failed with a retryable error. */
+/** Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL if the first failed with a retryable error. */
 export async function generateJson<T>(args: GenerateArgs): Promise<{ data: T; model: string }> {
   try {
     const result = await generateJsonInner<T>(args);
     recordStatus("ok", result.model, "Last call succeeded.");
     return result;
   } catch (err) {
-    if (isConfigError(err)) recordStatus("error", config.geminiModel, configErrorHint(err));
+    if (isServiceError(err)) recordStatus("error", config.geminiModel, serviceErrorHint(err));
     throw err;
   }
 }
 
 async function generateJsonInner<T>(args: GenerateArgs): Promise<{ data: T; model: string }> {
+  const fallback = config.geminiFallbackModel && config.geminiFallbackModel !== config.geminiModel ? config.geminiFallbackModel : null;
   try {
-    return { data: (await callModel(config.geminiModel, args)) as T, model: config.geminiModel };
+    return { data: (await callModel(config.geminiModel, args, !fallback)) as T, model: config.geminiModel };
   } catch (err) {
-    const fallback = config.geminiFallbackModel;
-    if (!fallback || fallback === config.geminiModel || !isRetryable(err)) throw err;
+    if (!fallback || !isRetryable(err)) throw err;
     console.warn(`Gemini ${config.geminiModel} failed (${errorMessage(err)}); trying ${fallback}`);
-    return { data: (await callModel(fallback, args)) as T, model: fallback };
+    return { data: (await callModel(fallback, args, true)) as T, model: fallback };
   }
 }
 
@@ -122,8 +149,28 @@ export function isConfigError(err: unknown): boolean {
   return err instanceof Error && /GEMINI_API_KEY is not set/.test(err.message);
 }
 
+/**
+ * Service errors are failures on our side, not problems with the vendor's document:
+ * configuration errors, or rate limits / outages that still fail after retries and the fallback model.
+ * Documents affected go to manual review instead of "please send a clearer copy".
+ */
+export function isServiceError(err: unknown): boolean {
+  // isRetryable covers 429, 5xx and network errors that were still failing after retries + fallback.
+  return isConfigError(err) || isRetryable(err);
+}
+
+export function serviceErrorHint(err: unknown): string {
+  if (isRateLimit(err)) {
+    return isDailyQuota(err)
+      ? "Gemini free-tier daily quota is used up (it resets at midnight Pacific time). Use another API key or wait for the reset."
+      : "Gemini free-tier rate limit reached (too many requests per minute). Wait a minute and try again.";
+  }
+  if (isRetryable(err)) return `Gemini is temporarily unavailable (${errorMessage(err)}). Try again shortly.`;
+  return configErrorHint(err);
+}
+
 export function configErrorHint(err: unknown): string {
-  const msg = errorMessage(err);
+  const msg = errorMessage(err).replace(/\.+$/, "");
   if (/location is not supported/i.test(msg)) {
     return `${msg}. Gemini blocks API calls from this server's region; host the server in a supported region (e.g. a US Render region).`;
   }
@@ -159,7 +206,7 @@ export async function checkGemini(): Promise<GeminiStatus> {
       thinkingLevel: ThinkingLevel.MINIMAL,
     });
   } catch (err) {
-    recordStatus("error", config.geminiModel, isConfigError(err) ? configErrorHint(err) : errorMessage(err));
+    recordStatus("error", config.geminiModel, isServiceError(err) ? serviceErrorHint(err) : errorMessage(err));
   }
   return status;
 }

@@ -11,7 +11,7 @@
 import { supabase, must, downloadFile } from "./db.js";
 import { RunEmitter } from "./events.js";
 import { runStage, type StageResult } from "./stage.js";
-import { classifyDocument, configErrorHint, emptyExtracted, errorMessage, isConfigError } from "./gemini.js";
+import { classifyDocument, emptyExtracted, errorMessage, isServiceError, serviceErrorHint } from "./gemini.js";
 import {
   DEFAULT_REQUIRED_DOCS,
   DOC_TYPE_LABELS,
@@ -362,10 +362,10 @@ async function classifyOne(doc: DocumentRow): Promise<DocumentRow> {
       classified_type: "unreadable",
       legible: false,
       confidence: 0,
-      // service_error: the failure was our configuration (key / model / server region), not the file.
-      // Such documents go to manual review instead of asking the vendor for a "clearer copy".
-      extracted: isConfigError(err)
-        ? { ...emptyExtracted(), notes: `Document service unavailable: ${configErrorHint(err)}`, service_error: true }
+      // service_error: the failure was on our side (key / model / server region / rate limit), not the
+      // file. Such documents go to manual review instead of asking the vendor for a "clearer copy".
+      extracted: isServiceError(err)
+        ? { ...emptyExtracted(), notes: `Document service unavailable: ${serviceErrorHint(err)}`, service_error: true }
         : { ...emptyExtracted(), notes: `Could not process the document: ${errorMessage(err)}` },
     };
   }

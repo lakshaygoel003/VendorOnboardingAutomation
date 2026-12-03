@@ -6,6 +6,10 @@ const { supabase } = await import("../src/db.js");
 const { ensureBucket } = await import("../src/db.js");
 const { runSample, loadSample } = await import("../src/submissions.js");
 
+// Each sample makes ~3 Gemini calls. Pausing between samples keeps the whole run under the
+// free tier's requests-per-minute limit. Override with SAMPLE_PAUSE_MS=0 on a paid key.
+const PAUSE_MS = Number(process.env.SAMPLE_PAUSE_MS ?? 8000);
+
 const ORDER = ["happy_path", "wrong_document", "poor_scan", "bank_collision", "resubmission", "resubmission_fixed"];
 
 function waitForRun(runId: string): Promise<string> {
@@ -24,7 +28,8 @@ await ensureBucket();
 const submissionsBySample: Record<string, string> = {};
 let failures = 0;
 
-for (const name of ORDER) {
+for (const [i, name] of ORDER.entries()) {
+  if (i > 0 && PAUSE_MS > 0) await new Promise((r) => setTimeout(r, PAUSE_MS));
   const sample = loadSample(name)!;
   const started = Date.now();
   const parent = sample.parent_sample ? submissionsBySample[sample.parent_sample] : null;
